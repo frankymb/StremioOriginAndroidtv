@@ -336,7 +336,6 @@ void tmdb_apply_meta(cJSON *m, const TmdbLoc *L) {
     else cJSON_DeleteItemFromObjectCaseSensitive(m, "genres");
     cJSON_AddItemToObject(m, "genres", g); }
   if (*L->logo) set_str(m, "locLogo", L->logo);
-  if (*L->poster) set_str(m, "locPoster", L->poster);
   cJSON *v; cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(m, "videos")) {
     const char *nm, *ov; if (!tmdb_episode(L, (int)js_numstr(v, "season", -1), (int)js_numstr(v, "episode", -1), &nm, &ov)) continue;
     int hasTitle = cJSON_GetObjectItemCaseSensitive(v, "title") != NULL, hasDesc = cJSON_GetObjectItemCaseSensitive(v, "description") != NULL;

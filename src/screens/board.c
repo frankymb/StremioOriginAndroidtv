@@ -1313,15 +1313,9 @@ static void board_tick(float dt) {
     tween_tick(&r->off, dt); focus_tick(&r->pop, dt); nudge_tick(&r->nudge, dt);
     int gone = i < vi && !r->filt, show = i == vi || i == nx || r->filt || (b->kind == 0 && i > vi && fits_below(b, vi, i)) || (b->kind == 1 && r->grid && i > vi && i <= vi + 3); /* (the Discover grid: the rows that fit, not only the next) */ if (r->closing) tween_to(&r->a, 0, 0.4f, EASE_CSS_EASEOUT); /* (its last title fades out with it, not in a flash) */ else if (gone) tween_to(&r->a, 0, 0.14f, EASE_CSS_EASEOUT); else tween_to(&r->a, show ? 1 : 0, 0.28f, EASE_CSS_EASE); tween_tick(&r->a, dt); }
 }
-/* the art a card shows: the translated poster when there is one (a card near the cursor holds its English poster
-   back for up to 0.7 s while the translation is on its way) */
+/* the art a card shows: always the addon's own poster (never swapped for TMDB's translated one, so rating posters stay) */
 static const char *card_art(Row *r, const Item *it, int near, char *buf, size_t cap, int *hold, int *final) {
-  *hold = 0; *final = 1; if (land(r) || !tmdb_wanted(it->id)) return NULL;
-  const TmdbLoc *L = tmdb_loc(it->type, it->id, 1);
-  if (L && L->poster && L->poster[0]) { snprintf(buf, cap, "%s", L->poster); char *p = strstr(buf, "/t/p/w500/"); if (p) memcpy(p, "/t/p/w342/", 10); return buf; }
-  if (!L) *final = 0; /* nothing known yet (or nothing at all): asked again each frame, as before */
-  if (near && !L && app_now() - r->locAt < TMDB_WAIT_CARD && tmdb_state(it->type, it->id, 1) == TMDB_PENDING) *hold = 1;
-  return NULL;
+  (void)r; (void)it; (void)near; (void)buf; (void)cap; *hold = 0; *final = 1; return NULL;
 }
 /* the cards' resolved pictures and words start again when the items, the lookups or the language change */
 static void prep_check(Row *r) {
@@ -1353,7 +1347,6 @@ static void row_prefetch(Row *r, int slot, int from, int to) {
   int cw = (int)own_w(r), ch = (int)own_h(r), fit = land(r) ? 1 : 0; /* (the card's own size: Home's size scales it whole) */
   img_prefetch_mode(1); /* (a look-ahead: after what is on screen) */
   for (int i = from; i <= to; i++) { int hold, ch2; const CardPrep *cp = row_prep(r, i, 0, &hold, &ch2); if (!cp) continue; if (r->cpSt[i] != 1) wait = 1;
-    const Item *it = &r->items.items[i]; if (r->cpSt[i] != 1 && !land(r) && tmdb_wanted(it->id) && tmdb_state(it->type, it->id, 1) == TMDB_PENDING) continue; /* its translated poster still being looked up: not the English one now (it would be fetched and decoded twice); asked once the answer is in */
     if ((!same || ch2) && cp->pre[0]) img_get_shaped(cp->pre, cw, ch, CARD_R, fit); }
   img_prefetch_mode(0);
   r->pfWait[slot] = (unsigned char)wait;
