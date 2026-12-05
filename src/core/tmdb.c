@@ -293,6 +293,7 @@ int tmdb_call(const char *path, char *url, size_t ucap, char *hdr, size_t hcap) 
 void tmdb_key_clear(void) { remove(keyPath); snprintf(key, sizeof key, "%s", builtin); resetReq = 1; }
 int tmdb_builtin(void) { if (!inited) tmdb_init(); return builtin[0] != 0; }
 unsigned tmdb_generation(void) { drain(); return gen; }
+int addon_posters(void) { return strcmp(store_get("addonPosters", "true"), "false") != 0; }
 int tmdb_wanted(const char *id) { drain(); return key[0] && strcmp(i18n_lang(), "en") && is_imdb(id); }
 static Ent *ask(const char *type, const char *id, int light) {
   if (!tmdb_wanted(id)) return NULL;
@@ -336,6 +337,7 @@ void tmdb_apply_meta(cJSON *m, const TmdbLoc *L) {
     else cJSON_DeleteItemFromObjectCaseSensitive(m, "genres");
     cJSON_AddItemToObject(m, "genres", g); }
   if (*L->logo) set_str(m, "locLogo", L->logo);
+  if (*L->poster) set_str(m, "locPoster", L->poster);
   cJSON *v; cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(m, "videos")) {
     const char *nm, *ov; if (!tmdb_episode(L, (int)js_numstr(v, "season", -1), (int)js_numstr(v, "episode", -1), &nm, &ov)) continue;
     int hasTitle = cJSON_GetObjectItemCaseSensitive(v, "title") != NULL, hasDesc = cJSON_GetObjectItemCaseSensitive(v, "description") != NULL;

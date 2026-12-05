@@ -52,7 +52,7 @@ static struct {
   double restAt; int restKey; int holding, swelled; double holdAt; int info; Tween infoK; QT infoY; float infoH, infoW, infoFrom[4], infoTo[4]; const Stream *infoS; SGlass pglass;
   /* measured once, not per frame: each row's header line (in layout), the chips' words and widths (chipsLaid), the total */
   char nm[MAXITEMS][600]; int total, chipsLaid; char chLbl[MAXG + 1][120], chCnt[MAXG + 1][12]; float chW[MAXG + 1]; unsigned chLg;
-  double upAt; int upJumped; /* Up held: after 3 s, straight to the top of the list */
+  double upAt; int upJumped; /* Up held: after 2 s, straight to the top of the list */
 } S;
 int streams_open(void) { return S.open; }
 static void count_redo(void) { int n = 0; for (int g = 0; g < S.ng; g++) if (!S.groups[g].resume) n += S.groups[g].n; S.total = n; S.chipsLaid = 0; }
@@ -80,7 +80,8 @@ static void rebuild(void) {
       snprintf(S.bestSum, sizeof S.bestSum, "%s", r.sum); } }
   for (int i = 0; i < n; i++) { if (nw[i] == 0) { /* kept rows keep their fade */ int k = -1; for (int j = 0; j < S.n; j++) if (S.items[j] == S.items[i] && S.kind[j] == S.kind[i]) { k = j; break; } S.nwAt[i] = k >= 0 ? S.nwAt[k] : 0; } else S.nwAt[i] = nw[i]; }
   S.n = n; S.nseen = 0; for (int i = 0; i < n && S.nseen < MAXITEMS; i++) S.seen[S.nseen++] = S.items[i];
-  int k = -1; if (sel) for (int i = 0; i < S.n; i++) if (S.items[i] == sel && S.kind[i] == selKind) k = i;
+  int k = -1; if (S.zone != 0) { S.idx = 0; sel = NULL; } /* (focus on the tabs: Down goes to the first row, also one that came late) */
+  if (sel) for (int i = 0; i < S.n; i++) if (S.items[i] == sel && S.kind[i] == selKind) k = i;
   S.idx = k >= 0 ? k : (S.idx < S.n ? S.idx : (S.n ? S.n - 1 : 0)); S.laid = 0;
 }
 static void add(const Stream *arr, int n, int gIdx, const char *gName, int resume) {
@@ -184,7 +185,7 @@ static int key(int k) {
   if (k == K_UP) {
     if (!app_key_held()) { S.upAt = S.zone == 0 ? app_now() : 0; S.upJumped = 0; }
     else if (S.upJumped) return 1; /* (stays on the first row until Up is let go) */
-    else if (S.zone == 0 && S.upAt > 0 && app_now() - S.upAt >= 3.0) { S.idx = 0; S.upJumped = 1; return 1; }
+    else if (S.zone == 0 && S.upAt > 0 && app_now() - S.upAt >= 2.0) { S.idx = 0; S.upJumped = 1; return 1; }
   }
   if (S.zone == 1) {
     if (k == K_RIGHT) { if (S.chipIdx >= S.nchips - 1) { nudge_start(&S.nudge, k); return 1; } S.chipIdx++; S.filter = S.chips[S.chipIdx]; S.idx = 0; S.enterAt = app_now(); rebuild(); }
