@@ -1,0 +1,80 @@
+# Builds this fork's APK and publishes it as a release (the app's own updater reads the releases).
+# Run by hand: Actions > APK > Run workflow.
+# Secrets (Settings > Secrets and variables > Actions): KEYSTORE_B64, KEYSTORE_PASSWORD, TMDB_API_KEY, TRAKT_CLIENT_ID (optional)
+name: APK
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version x.y.z (empty: pkg/appinfo.json). Must be higher than the installed one to be offered as an update"
+        required: false
+      engine_from:
+        description: "Official release whose prebuilt torrent, Dolby Vision and preview libraries are packed (empty: pkg/appinfo.json)"
+        required: false
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      INPUT_ENGINE: ${{ inputs.engine_from }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Versions
+        run: |
+          BASE=$(python3 -c 'import json; print(json.load(open("pkg/appinfo.json"))["version"])')
+          VER="${INPUT_VERSION:-$BASE}"; ENG="${INPUT_ENGINE:-$BASE}"
+          for v in "$VER" "$ENG"; do [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: $v"; exit 1; }; done
+          { echo "SB_VERSION=$VER"; echo "ENGINE_VERSION=$ENG"; echo "ORIGIN_BUILD=$HOME/origin-build"; } >> "$GITHUB_ENV"
+      - name: Tools and sources
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" "platforms;android-36" >/dev/null
+          mkdir -p "$ORIGIN_BUILD/android" "$ORIGIN_BUILD/src" "$ORIGIN_BUILD/mac"
+          ln -s "$ANDROID_HOME" "$ORIGIN_BUILD/android/sdk"
+          curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+          unzip -q /tmp/gradle.zip -d "$ORIGIN_BUILD/android"
+          curl -fsSL https://github.com/libsdl-org/SDL/releases/download/release-2.30.12/SDL2-2.30.12.tar.gz | tar -xz -C "$ORIGIN_BUILD/mac"
+          curl -fsSL -o "$ORIGIN_BUILD/src/mbedtls-3.6.2.tar.bz2" https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.2/mbedtls-3.6.2.tar.bz2
+          curl -fsSL -o "$ORIGIN_BUILD/src/curl-8.11.1.tar.xz" https://github.com/curl/curl/releases/download/curl-8_11_1/curl-8.11.1.tar.xz
+      - name: Keys
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+        run: |
+          # without the same keystore every build would be signed differently and could not update the installed app
+          [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] || { echo "missing secrets KEYSTORE_B64 / KEYSTORE_PASSWORD"; exit 1; }
+          umask 077; K="$ORIGIN_BUILD/android/keys"; mkdir -p "$K"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$K/tv.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=tv\nkeyPassword=%s\n' "$K/tv.jks" "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > "$K/tv.properties"
+          printf 'TMDB_API_KEY=%s\nTRAKT_CLIENT_ID=%s\n' "$TMDB_API_KEY" "$TRAKT_CLIENT_ID" > "$ORIGIN_BUILD/keys.env"
+      - name: Native libraries
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do bash tools/androidtv/build-deps.sh "$abi"; done
+          bash tools/build.sh atv-arm64
+          bash tools/build.sh atv-armv7
+      - name: Prebuilt optional libraries from the official release
+        run: |
+          curl -fsSL -o /tmp/official.apk "https://github.com/stremio-origin/androidtv/releases/download/v$ENGINE_VERSION/stremio-origin-androidtv-$ENGINE_VERSION.apk"
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p "build/atv-prev/$abi"
+            unzip -o -j /tmp/official.apk "lib/$abi/libsbengine.so" "lib/$abi/libsbdts.so" -d "build/atv-$abi"
+            unzip -o -j /tmp/official.apk "lib/$abi/libsbprev.so" -d "build/atv-prev/$abi"
+          done
+      - name: APK
+        run: bash tools/androidtv/apk.sh release
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$SB_VERSION" "dist/universal-$SB_VERSION/stremio-origin-androidtv-$SB_VERSION.apk" "dist/universal-$SB_VERSION/stremio-origin-androidtv.apk" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$SB_VERSION" --latest \
+            --notes "- Fork build: addon posters, source list focus, hold Up to the top, search with the system keyboard"
