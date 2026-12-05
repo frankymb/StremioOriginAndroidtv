@@ -77,4 +77,4 @@ jobs:
         run: |
           gh release create "v$SB_VERSION" "dist/universal-$SB_VERSION/stremio-origin-androidtv-$SB_VERSION.apk" "dist/universal-$SB_VERSION/stremio-origin-androidtv.apk" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$SB_VERSION" --latest \
-            --notes "- Fork build: addon posters switch in Home Studio, source list focus, hold Up to the top, numbers dictated in search"
+            --notes "- Fork build: addon posters switch in Home Studio, source list focus, hold Up to the top, numbers dictated in search, the add-on posters in search too, system keyboard to sign in"

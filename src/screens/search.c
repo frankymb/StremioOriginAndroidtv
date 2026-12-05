@@ -95,7 +95,15 @@ static void type_key(int ki) {
   else if (ki == NK + 2) q[0] = 0;                                                  /* clear */
   set_q(q);
 }
+static int is_coll_t(const char *type) { return !strcmp(type, "collection"); }
 static void slot_xy(int i, float *x, float *y) { *x = app_rtl() ? SB_W - RIGHT_X - 236 - (i % SGC) * 272 : RIGHT_X + (i % SGC) * 272; *y = (i / SGC) * SPITCH; }
+/* a result's poster. With the add-on's posters asked for (Home Studio), the one the person's metadata add-on gives, as on
+   Home (the search itself answers with IMDb's English one); NULL while that is on its way */
+static const char *result_poster(int i, const char *translated) {
+  const Item *it = &S.items.items[i]; if (is_coll_t(it->type)) return S.pu[i];
+  if (!addon_posters()) return translated && translated[0] ? translated : S.pu[i];
+  const char *p = sb_addon_poster(it->type, it->id); return !p ? NULL : p[0] ? p : S.pu[i];
+}
 static void card_xy(int i, float *x, float *y) { float tx, ty; slot_xy(i, &tx, &ty); if (!S.cs[i].moveAt) { *x = tx; *y = ty; return; }
   float p = (float)((app_now() - S.cs[i].moveAt) / 0.3); if (p >= 1) { S.cs[i].moveAt = 0; *x = tx; *y = ty; return; } p = 1 - powf(1 - p, 3); *x = S.cs[i].x0 + (tx - S.cs[i].x0) * p; *y = S.cs[i].y0 + (ty - S.cs[i].y0) * p; }
 static int is_coll(const Item *it) { return !strcmp(it->type, "collection"); }
@@ -129,7 +137,7 @@ static void show(Item *out, int n) { double now = app_now(); __typeof__(S.cs) nc
     if (j >= 0) { float x, y, tx, ty; card_xy(j, &x, &y); slot_xy(i, &tx, &ty); ncs[i] = S.cs[j]; ncs[i].x0 = x; ncs[i].y0 = y; ncs[i].moveAt = (fabsf(x - tx) > 1 || fabsf(y - ty) > 1) ? now : 0; nb[i] = S.born[j]; }
     else { memset(&ncs[i], 0, sizeof ncs[i]); nb[i] = now + 0.035 * i; } } /* (new ones: one after another, from the first) */
   for (int q = 0; q < S.items.n; q++) { int stay = 0; for (int i = 0; i < n; i++) if (!strcmp(out[i].id, S.items.items[q].id)) stay = 1;
-    if (!stay && S.ngh < SMAX && now >= S.born[q]) { float x, y; card_xy(q, &x, &y); S.gh[S.ngh].it = S.items.items[q]; snprintf(S.gh[S.ngh].pu, sizeof S.gh[S.ngh].pu, "%s", S.pu[q]); S.gh[S.ngh].x = x; S.gh[S.ngh].y = y; S.gh[S.ngh].goneAt = now; S.ngh++; } }
+    if (!stay && S.ngh < SMAX && now >= S.born[q]) { float x, y; card_xy(q, &x, &y); S.gh[S.ngh].it = S.items.items[q]; { const char *gp = result_poster(q, NULL); snprintf(S.gh[S.ngh].pu, sizeof S.gh[S.ngh].pu, "%s", gp ? gp : ""); } S.gh[S.ngh].x = x; S.gh[S.ngh].y = y; S.gh[S.ngh].goneAt = now; S.ngh++; } }
   memcpy(S.cs, ncs, sizeof(ncs[0]) * (size_t)n); memcpy(S.born, nb, sizeof(double) * (size_t)n);
   itemlist_clear(&S.items); S.items.items = out; S.items.n = n;
   for (int i = 0; i < n; i++) sb_poster_of(&out[i], S.pu[i], sizeof S.pu[i]);
@@ -233,7 +241,7 @@ static int key(int k) {
     kbd_stop(); }
   if (S.zone == 0 && S.kr < 0) { /* the bar's keyboard button */
     if (k == K_OK) { kbd_start(); return 1; }
-    if (k == K_DOWN) { S.kr = 0; return 1; }
+    if (k == K_DOWN) { S.kr = 0; S.kc = 0; return 1; } /* (the first letter, not the column left last) */
     if (k == K_RIGHT && (S.items.n || S.nsug)) { if (S.items.n) { S.zone = 2; S.ri = 0; } else { S.zone = 1; S.si = 0; } return 1; }
     if (k == K_UP) { topnav_focus(); return 1; }
     if (k == K_BACK) return 0;
@@ -357,10 +365,10 @@ static void draw(void) {
   int fi = act && S.zone == 2 && S.ri < S.items.n ? S.ri : -1; float hp = app_hold_progress(); double now = app_now();
   /* the posters show in reading order: each once it is in and the one before it shows (1.2 s after the results came,
      whatever is in shows), 50 ms apart, so they never land scattered */
-  GLuint tex[SMAX]; const char *srcs[SMAX];
+  GLuint tex[SMAX]; const char *srcs[SMAX]; int wait[SMAX] = {0};
   for (int i = 0; i < S.items.n && i < SMAX; i++) { const Item *it = &S.items.items[i]; const TmdbLoc *L = is_coll(it) || is_lnk(it) ? NULL : tmdb_loc(it->type, it->id, 1); /* translated poster and name, in place when they land */
-    srcs[i] = is_lnk(it) ? "" : !addon_posters() && L && L->poster && L->poster[0] ? L->poster : S.pu[i]; tex[i] = srcs[i][0] ? img_get_shaped(srcs[i], 236, 354, 16, 0) : 0;
-    int in = tex[i] || !srcs[i][0] || img_shaped_failed(srcs[i], 236, 354, 16, 0);
+    srcs[i] = is_lnk(it) ? "" : result_poster(i, L ? L->poster : NULL); if (!srcs[i]) { srcs[i] = ""; wait[i] = 1; } tex[i] = srcs[i][0] ? img_get_shaped(srcs[i], 236, 354, 16, 0) : 0;
+    int in = tex[i] || (!srcs[i][0] && !wait[i]) || img_shaped_failed(srcs[i], 236, 354, 16, 0);
     if (!S.cs[i].revealAt && in) { double prev = i ? S.cs[i - 1].revealAt : 0; if (!i || prev > 0 || now - S.swapAt > 1.2) S.cs[i].revealAt = fmax(fmax(now, S.born[i]), prev + 0.05); } }
   for (int g = 0; g < S.ngh; g++) { float ga = 1 - (float)((now - S.gh[g].goneAt) / 0.18); if (ga <= 0) continue; /* (leaving: a short fade where it was) */
     gfx_opacity_push(ga); GLuint t = S.gh[g].pu[0] ? img_get_shaped(S.gh[g].pu, 236, 354, 16, 0) : 0; if (t) ph_picture(t, S.gh[g].x, S.gh[g].y, 236, 354, 16, WHITE_A(255)); else ph_surface(S.gh[g].x, S.gh[g].y, 236, 354, 16);
@@ -371,7 +379,7 @@ static void draw(void) {
     if (pass) x += app_card_shake_dx(); /* (a collection held: it shakes softly) */
     unsigned long long lk = lift_key(&S, i); lift_begin(lk, pass, pass && !is_coll(it) ? hp : 0, x, y, 236, 354, 16);
     float ra = S.cs[i].revealAt > 0 ? (float)((now - S.cs[i].revealAt) / 0.22) : 0; ra = ra <= 0 ? 0 : ra >= 1 ? 1 : ra * ra * (3 - 2 * ra);
-    int gone = !srcs[i][0] || (tex[i] == 0 && img_shaped_failed(srcs[i], 236, 354, 16, 0)); /* (no poster to be had: its stand-in, never an empty card) */
+    int gone = (!srcs[i][0] && !wait[i]) || (tex[i] == 0 && img_shaped_failed(srcs[i], 236, 354, 16, 0)); /* (no poster to be had: its stand-in, never an empty card) */
     if (is_lnk(it)) { char nm[200]; link_label(nm, sizeof nm); /* a link: the play mark on the app's glass, what it is under it */
       gfx_rrect(x, y, 236, 354, 16, WHITE_A(pass ? 40 : 24)); gfx_ring(x, y, 236, 354, 16, 1.2f, WHITE_A(40));
       gfx_circle(x + 118, y + 140, 50, pass ? WHITE_A(245) : WHITE_A(60)); icon_draw("play", x + 118 - 22 + 4, y + 140 - 22, 44, pass ? RGBA(18, 17, 26, 255) : WHITE_A(240));
