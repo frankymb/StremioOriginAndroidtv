@@ -1,7 +1,7 @@
 package app.stremioorigin.tv;
 
 import android.annotation.TargetApi;
-import android.icu.text.RuleBasedNumberFormat;
+import android.icu.text.MessageFormat;
 import android.os.Build;
 
 import java.util.HashMap;
@@ -31,15 +31,18 @@ final class NumberWords {
         static synchronized Map<String, Integer> table(String lang) {
             if (lang.equals(tableLang)) return table;
             Locale loc = Locale.forLanguageTag(lang);
-            RuleBasedNumberFormat f = new RuleBasedNumberFormat(loc, RuleBasedNumberFormat.SPELLOUT);
             Map<String, Integer> m = new HashMap<>();
             longest = 1;
-            for (String rules : f.getRuleSetNames()) {
-                if (!rules.startsWith("%spellout-numbering") && !rules.startsWith("%spellout-cardinal")) continue;
+            /* ICU's number-spelling class is not in Android's public API; MessageFormat's "spellout" argument uses it.
+               A rule set the language lacks throws: that one is skipped */
+            String[] sets = { "%spellout-numbering-year", "%spellout-numbering", "%spellout-cardinal", "%spellout-cardinal-masculine", "%spellout-cardinal-feminine", "%spellout-cardinal-neuter", "%spellout-cardinal-verbose", "%spellout-numbering-verbose" };
+            for (String rules : sets) {
+                MessageFormat f;
+                try { f = new MessageFormat("{0,spellout," + rules + "}", loc); f.format(new Object[] { 100 }); } catch (RuntimeException e) { continue; }
                 boolean year = rules.endsWith("-year");
-                /* every number up to 2999 (years), then the round ones */
                 for (int n = year ? 1100 : 100; n <= 100000; n += n < 3000 ? 1 : n < 10000 ? 100 : 1000) {
-                    String k = norm(f.format((double) n, rules), loc);
+                    String k;
+                    try { k = norm(f.format(new Object[] { n }), loc); } catch (RuntimeException e) { break; }
                     if (k.isEmpty() || Character.isDigit(k.charAt(0))) continue;
                     if (!m.containsKey(k)) m.put(k, n);
                     longest = Math.max(longest, k.split(" ").length);
