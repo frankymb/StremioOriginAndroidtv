@@ -129,10 +129,6 @@ public class MainActivity extends SDLActivity {
        app was opened with, 2 a memory warning, 3 the launch's parameters as LG gives them ({"cast":1}) ---- */
     private static final java.util.concurrent.ConcurrentLinkedQueue<String> updateQ = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static volatile String link, params; private static volatile int trim;
-    /* the search box's numbers spoken as words (NumberWords) */
-    public static String numberWords(String text, String lang) { try { return NumberWords.digits(text, lang); } catch (Throwable t) { return text; } }
-    public static void numberWordsWarm(String lang) { try { NumberWords.warm(lang); } catch (Throwable t) { /* converted on demand instead */ } }
-
     public static String take(int what) {
         if (what == 0) { String s = updateQ.poll(); return s == null ? "" : s; }
         if (what == 1) { String s = link; link = null; return s == null ? "" : s; }

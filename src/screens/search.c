@@ -3,7 +3,6 @@
    (its first answer is nearly always the one meant), then every installed catalog that searches (Cinemeta's films and
    series when none does), each answering on its own time. */
 #include <SDL2/SDL.h>
-#include "core/numwords.h"
 #include "screens/search.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -61,10 +60,7 @@ static struct {
 static int rows_of(void) { return (NK + SCOLS - 1) / SCOLS; }
 static int key_at(int r, int c) { if (r < rows_of()) return r * SCOLS + c; return NK + (c / 2 < 2 ? c / 2 : 2); } /* the last row: Space, backspace, (clear) */
 static void live(void);
-/* the query as searched and shown: numbers a voice keyboard spelled out are digits again */
-static const char *query(void) { static char o[128], in[128], lang[16]; /* (asked every frame: converted only when the words change) */
-  if (strcmp(in, S.q) || strcmp(lang, i18n_lang())) { snprintf(in, sizeof in, "%s", S.q); snprintf(lang, sizeof lang, "%s", i18n_lang()); numwords_digits(in, lang, o, sizeof o); }
-  return o; }
+static const char *query(void) { return S.q; }
 /* a link instead of words: a stream address or a magnet link, played as it is */
 static int is_link(const char *s) { while (*s == ' ') s++; return !strncasecmp(s, "http://", 7) || !strncasecmp(s, "https://", 8) || !strncasecmp(s, "magnet:", 7); }
 static void link_label(char *out, size_t cap);
@@ -198,10 +194,6 @@ static void cat_go(void) {
   static CatalogDef defs[NCAT]; int n = sb_search_defs(p, defs, NCAT); /* (static: each holds its addon's whole address) */
   if (!n) { char enc[200]; urlenc(p, enc, sizeof enc); const char *ty[2] = { "movie", "series" }; /* no installed catalog searches: Cinemeta's */
     for (int i = 0; i < 2; i++) { memset(&defs[n], 0, sizeof defs[n]); snprintf(defs[n].type, sizeof defs[n].type, "%s", ty[i]); snprintf(defs[n].url, sizeof defs[n].url, CINEMETA "/catalog/%s/top/search=%s.json", ty[i], enc); n++; } }
-  /* numbers rewritten as digits: the words as they came are searched too, in the catalog places left, in case the title
-     is written out ("Twelve Hundred ...") */
-  { char w[48]; snprintf(w, sizeof w, "%.47s", S.q); char *we = w + strlen(w); while (we > w && we[-1] == ' ') *--we = 0;
-    if (strcmp(w, p) && n < NCAT) n += sb_search_defs(w, defs + n, NCAT - n); }
   for (int c = 0; c < S.ncat; c++) itemlist_clear(&S.cat[c]); S.ncat = n; for (int c = 0; c < n; c++) S.catDone[c] = S.catFail[c] = 0;
   fprintf(stderr, "[search] a query of %d character(s) in %d catalog(s)\n", (int)strlen(p), n); /* (never the words typed: the log may be shared) */
   for (int c = 0; c < n; c++) sb_catalog_url(defs[c].url, defs[c].type, 20, on_cat, (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) | (uintptr_t)c));
@@ -217,7 +209,7 @@ static void phone_tick(void) {
   if (!S.seqKnown) { S.seqKnown = 1; S.seq = sq; return; } /* what was typed before this visit stays out */
   if (sq > S.seq) { S.seq = sq; S.phone = 1; app_glow_kick(); if (is_link(t)) { link_set(t); return; } S.link[0] = 0; snprintf(S.q, sizeof S.q, "%.40s", t); S.livePending = 0; live(); }
 }
-static void enter(const void *p) { (void)p; numwords_warm(i18n_lang()); S.zone = (S.zone == 2 && S.items.n) ? 2 : 0; timer_start(&S.in, 0.42f); results_draw_state(); S.typedAt = app_now() - 0.8; phone_ask(); }
+static void enter(const void *p) { (void)p; S.zone = (S.zone == 2 && S.items.n) ? 2 : 0; if (!S.zone) S.kr = -1; /* (opens on the keyboard button, not on the letters) */ timer_start(&S.in, 0.42f); results_draw_state(); S.typedAt = app_now() - 0.8; phone_ask(); }
 static void kbd_stop(void);
 static void leave(void) { kbd_stop(); } /* Search keeps its query and results for when you come back (the system keyboard put away) */
 static int is_lnk(const Item *it) { return !strcmp(it->type, "link"); }
